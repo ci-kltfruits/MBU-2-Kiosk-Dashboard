@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiosk Player</title>
+  <style>
+    :root { --fit: contain; }
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; font-family: system-ui, sans-serif; }
+    #stage { position: fixed; inset: 0; background: #000; }
+    .slide { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity 0.6s ease; background: #000; }
+    .slide.in { opacity: 1; }
+    img.slide, video.slide { object-fit: var(--fit); }
+    #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #8b9a9c; font-size: 22px; line-height: 1.6; padding: 40px; }
+  </style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------
+  // PASTE the "Kiosk Playlist" web app link (ends in /exec) between the quotes:
+  // ------------------------------------------------------------------
+  var PLAYLIST_URL = 'PASTE_PLAYLIST_EXEC_URL_HERE';
+
+  // Options you can add to the link:  ?image=15  &link=60  &fit=cover  &sound=1
+  var q = new URLSearchParams(location.search);
+  function num(v, d) { var n = parseFloat(v); return n > 0 ? n : d; }
+  var IMAGE_SECONDS = num(q.get('image'), 15);   // default time for a picture
+  var LINK_SECONDS = num(q.get('link'), 60);     // default time for a normal web link
+  var VIDEO_FALLBACK_SECONDS = 30;               // used only if a video cannot be played directly
+  var DASHBOARD_MAX_SECONDS = 30 * 60;           // safety limit for one dashboard round
+  var FADE_MS = 600;
+  var SOUND = q.get('sound') === '1';
+  if (q.get('fit') === 'cover') document.documentElement.style.setProperty('--fit', 'cover');
+
+  var stage = document.getElementById('stage');
+  var cycleWaiter = null;
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function message(html) {
+    var m = document.getElementById('msg');
+    if (!m) { m = document.createElement('div'); m.id = 'msg'; document.body.appendChild(m); }
+    m.innerHTML = html;
+  }
+  function clearMessage() { var m = document.getElementById('msg'); if (m) m.remove(); }
+
+  // The dashboard tells us when it has shown all of its cards once.
+  window.addEventListener('message', function (e) {
+    if (e.data && e.data.source === 'mbu-kiosk' && e.data.event === 'cycle' && cycleWaiter) cycleWaiter();
+  });
+
+  // ---------- show one element, fade out the old one ----------
+  function show(el) {
+    el.classList.add('slide');
+    stage.appendChild(el);
+    void el.offsetWidth;
+    el.classList.add('in');
+    [].slice.call(stage.children).forEach(function (old) {
+      if (old === el) return;
+      old.classList.remove('in');
+      setTimeout(function () { if (old.parentNode) old.remove(); }, FADE_MS + 100);
+    });
+  }
+
+  // ---------- playlist ----------
+  function loadList() {
+    return fetch(PLAYLIST_URL, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.items) {
+          try { localStorage.setItem('kp_playlist', JSON.stringify(d.items)); } catch (e) {}
+          return d.items;
+        }
+        throw new Error('bad playlist');
+      })
+      .catch(function () {
+        try { return JSON.parse(localStorage.getItem('kp_playlist') || '[]'); } catch (e) { return []; }
+      });
+  }
+
+  // ---------- links ----------
+  function normalizeLink(u) {
+    try {
+      var url = new URL(u);
+      if (url.hostname === 'script.google.com' && url.pathname.indexOf('/macros/') === 0) {
+        if (!url.searchParams.has('kiosk')) url.searchParams.set('kiosk', '1');
+        return { href: url.toString(), dashboard: true };
+      }
+      var yt = '';
+      if (url.hostname.indexOf('youtube.com') !== -1 && url.searchParams.get('v')) yt = url.searchParams.get('v');
+      if (url.hostname === 'youtu.be') yt = url.pathname.slice(1);
+      if (yt) return { href: 'https://www.youtube.com/embed/' + yt + '?autoplay=1&mute=1&controls=0&loop=1&playlist=' + yt, dashboard: false };
+      return { href: url.toString(), dashboard: false };
+    } catch (e) { return { href: u, dashboard: false }; }
+  }
+
+  // ---------- players for each kind of item ----------
+  function playImage(item) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      var tries = 0;
+      var suffix = /\.gif$/i.test(item.name || '') ? '' : '=w1920';
+      var urls = [
+        'https://lh3.googleusercontent.com/d/' + item.id + suffix,
+        'https://drive.google.com/thumbnail?id=' + item.id + '&sz=w1920'
+      ];
+      img.onload = function () {
+        show(img);
+        setTimeout(resolve, (item.seconds || IMAGE_SECONDS) * 1000);
+      };
+      img.onerror = function () {
+        tries++;
+        if (tries < urls.length) img.src = urls[tries];
+        else setTimeout(resolve, 1500); // could not load - skip it
+      };
+      img.src = urls[0];
+    });
+  }
+
+  function playVideo(item) {
+    return new Promise(function (resolve) {
+      var done = false, usedFallback = false, watchdog, cap;
+      var v = document.createElement('video');
+      v.muted = !SOUND;
+      v.autoplay = true;
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      function finish() {
+        if (done) return;
+        done = true;
+        clearTimeout(watchdog); clearTimeout(cap);
+        resolve();
+      }
+      function fallback() {
+        if (done || usedFallback) return;
+        usedFallback = true;
+        try { v.pause(); } catch (e) {}
+        var f = document.createElement('iframe');
+        f.allow = 'autoplay; fullscreen';
+        f.src = 'https://drive.google.com/file/d/' + item.id + '/preview';
+        show(f);
+        setTimeout(finish, (item.seconds || VIDEO_FALLBACK_SECONDS) * 1000);
+      }
+      v.onplaying = function () { clearTimeout(watchdog); };
+      v.onended = finish;
+      v.onerror = fallback;
+      watchdog = setTimeout(fallback, 25000); // did not start in 25 seconds
+      if (item.seconds) cap = setTimeout(finish, item.seconds * 1000);
+      v.src = 'https://drive.usercontent.google.com/download?id=' + item.id + '&export=download';
+      show(v);
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+    });
+  }
+
+  function playLink(item) {
+    return new Promise(function (resolve) {
+      var info = normalizeLink(item.url);
+      var f = document.createElement('iframe');
+      f.allow = 'autoplay; fullscreen; encrypted-media';
+      var started = false, done = false, timer;
+      function finish() {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        cycleWaiter = null;
+        resolve();
+      }
+      function start() {
+        if (started) return;
+        started = true;
+        if (info.dashboard && !item.seconds) {
+          cycleWaiter = finish;                       // wait for one full round
+          timer = setTimeout(finish, DASHBOARD_MAX_SECONDS * 1000);
+        } else {
+          timer = setTimeout(finish, (item.seconds || LINK_SECONDS) * 1000);
+        }
+      }
+      f.onload = start;
+      setTimeout(start, 20000); // start the clock even if "load" never fires
+      f.src = info.href;
+      show(f);
+    });
+  }
+
+  function prefetch(item) {
+    if (item && item.type === 'image') {
+      var i = new Image();
+      i.src = 'https://lh3.googleusercontent.com/d/' + item.id + (/\.gif$/i.test(item.name || '') ? '' : '=w1920');
+    }
+  }
+
+  function playItem(item) {
+    if (item.type === 'image') return playImage(item);
+    if (item.type === 'video') return playVideo(item);
+    if (item.type === 'link') return playLink(item);
+    return Promise.resolve();
+  }
+
+  // ---------- main loop ----------
+  async function run() {
+    if (!PLAYLIST_URL || PLAYLIST_URL.indexOf('PASTE_') === 0) {
+      message('Kiosk Player is not set up yet.<br>Open player.html and paste the playlist link (ends in /exec).');
+      return;
+    }
+    var list = await loadList();
+    while (true) {
+      if (!list.length) {
+        message('Playlist is empty.<br>Add pictures, videos or links, then this screen will pick them up.');
+        await sleep(30000);
+        list = await loadList();
+        continue;
+      }
+      clearMessage();
+      for (var i = 0; i < list.length; i++) {
+        prefetch(list[i + 1]);
+        try { await playItem(list[i]); } catch (e) { await sleep(2000); }
+      }
+      list = await loadList(); // pick up changes after every full loop
+    }
+  }
+
+  // keep the screen awake where the browser allows it
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {}
+  // fresh start every 3 hours so a long-running screen never gets stuck
+  setTimeout(function () { location.reload(); }, 3 * 60 * 60 * 1000);
+
+  run();
+})();
+</script>
+</body>
+</html>
