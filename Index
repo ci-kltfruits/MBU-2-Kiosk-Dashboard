@@ -18,7 +18,7 @@
   //    (the one that ends in /exec)
   // ------------------------------------------------------------------
   var DASHBOARDS = {
-    mbu2: 'PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE'
+    mbu2: 'https://script.google.com/macros/s/AKfycbyB2252EzelT21-wWPBi1nFmtI8pMFW9rYtWDyFwaE3iexmC33sSir9buRJQAm3KCXNNw/exec'
     // wwtp: 'https://script.google.com/macros/s/XXXXXXXX/exec',
   };
 
