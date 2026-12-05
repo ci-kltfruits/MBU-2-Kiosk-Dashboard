@@ -187,12 +187,12 @@
         srcs.push('https://drive.usercontent.google.com/download?id=' + item.id + '&export=download&confirm=t');
         srcs.push('https://drive.google.com/uc?export=download&id=' + item.id + '&confirm=t');
       }
-      var si = 0;
+      var si = 0, tries = 0;
       // Ask Google for the file the way a plain download link does: no referrer, no cookies.
       function setSource(i) {
         var u = srcs[i];
         // The Google Drive API link must be requested in "CORS" mode - this is what makes it play.
-        if (u.indexOf('googleapis.com') !== -1) v.crossOrigin = 'anonymous';
+        if (u.indexOf('googleapis.com') !== -1) { v.crossOrigin = 'anonymous'; u += '&cb=' + Date.now(); } // fresh request every time
         else v.removeAttribute('crossorigin');
         v.src = u;
       }
@@ -202,6 +202,20 @@
       });
       v.onerror = function () {
         dbg('VIDEO error code ' + (v.error ? v.error.code : '?') + ' on source ' + (si + 1) + ' (4 = not playable / blocked)');
+        // Google sometimes refuses a request once and accepts it a moment later:
+        // try the same source up to 3 times before moving to the next one.
+        tries++;
+        if (tries < 3) {
+          dbg('Retrying source ' + (si + 1) + ' in ' + (tries * 3) + ' seconds...');
+          setTimeout(function () {
+            if (done) return;
+            setSource(si);
+            var p4 = v.play();
+            if (p4 && p4.catch) p4.catch(function () {});
+          }, tries * 3000);
+          return;
+        }
+        tries = 0;
         si++;
         if (si < srcs.length) {
           setSource(si);
