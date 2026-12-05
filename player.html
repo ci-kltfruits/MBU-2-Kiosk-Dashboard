@@ -191,8 +191,7 @@
       // Ask Google for the file the way a plain download link does: no referrer, no cookies.
       function setSource(i) {
         var u = srcs[i];
-        if (u.indexOf('googleapis.com') !== -1) v.crossOrigin = 'anonymous';
-        else v.removeAttribute('crossorigin');
+        v.removeAttribute('crossorigin'); // plain request, like a normal download link
         v.src = u;
       }
       dbg('VIDEO: ' + (item.name || item.src || item.id) + ' - trying source 1 of ' + srcs.length);
