@@ -192,14 +192,6 @@
         v.addEventListener(ev, function () { dbg('VIDEO event: ' + ev + ' (t=' + Math.round(v.currentTime) + 's)'); });
       });
       v.onerror = function () {
-        // Debug only: ask Google why the request was refused and show its answer.
-        if (DEBUG && srcs[si] && srcs[si].indexOf('googleapis.com') !== -1) {
-          fetch(srcs[si]).then(function (r) {
-            dbg('GOOGLE ANSWER: HTTP ' + r.status + ' ' + (r.headers.get('content-type') || ''));
-            if (!r.ok) return r.text().then(function (t) { dbg(t.replace(/\s+/g, ' ').slice(0, 350)); });
-            if (r.body && r.body.cancel) r.body.cancel();
-          }).catch(function (e) { dbg('GOOGLE ANSWER: request failed (' + e + ')'); });
-        }
         dbg('VIDEO error code ' + (v.error ? v.error.code : '?') + ' on source ' + (si + 1) + ' (4 = not playable / blocked)');
         si++;
         if (si < srcs.length) {
