@@ -191,7 +191,9 @@
       // Ask Google for the file the way a plain download link does: no referrer, no cookies.
       function setSource(i) {
         var u = srcs[i];
-        v.removeAttribute('crossorigin'); // plain request, like a normal download link
+        // The Google Drive API link must be requested in "CORS" mode - this is what makes it play.
+        if (u.indexOf('googleapis.com') !== -1) v.crossOrigin = 'anonymous';
+        else v.removeAttribute('crossorigin');
         v.src = u;
       }
       dbg('VIDEO: ' + (item.name || item.src || item.id) + ' - trying source 1 of ' + srcs.length);
