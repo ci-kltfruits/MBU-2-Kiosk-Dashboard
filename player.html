@@ -34,6 +34,7 @@
   var DASHBOARD_MAX_SECONDS = 30 * 60;           // safety limit for one dashboard round
   var FADE_MS = 600;
   var SOUND = q.get('sound') === '1';
+  var DRIVE_FALLBACK = q.get('drivefallback') === '1'; // show Drive's own player if a Drive video cannot play (it needs a click)
   if (q.get('fit') === 'cover') document.documentElement.style.setProperty('--fit', 'cover');
 
   var stage = document.getElementById('stage');
@@ -104,7 +105,7 @@
       var img = new Image();
       var tries = 0;
       var suffix = /\.gif$/i.test(item.name || '') ? '' : '=w1920';
-      var urls = [
+      var urls = item.src ? [item.src] : [
         'https://lh3.googleusercontent.com/d/' + item.id + suffix,
         'https://drive.google.com/thumbnail?id=' + item.id + '&sz=w1920'
       ];
@@ -138,6 +139,7 @@
       function fallback() {
         if (done || usedFallback) return;
         usedFallback = true;
+        if (item.src || !DRIVE_FALLBACK) { setTimeout(finish, 1500); return; } // cannot play - skip it (no click needed)
         try { v.pause(); } catch (e) {}
         var f = document.createElement('iframe');
         f.allow = 'autoplay; fullscreen';
@@ -150,14 +152,28 @@
       v.onerror = fallback;
       watchdog = setTimeout(fallback, 25000); // did not start in 25 seconds
       if (item.seconds) cap = setTimeout(finish, item.seconds * 1000);
-      v.src = 'https://drive.usercontent.google.com/download?id=' + item.id + '&export=download';
+      v.src = item.src || ('https://drive.usercontent.google.com/download?id=' + item.id + '&export=download');
       show(v);
       var p = v.play();
       if (p && p.catch) p.catch(function () {});
     });
   }
 
+  // A link that ends in .mp4 / .jpg etc. is played as a video or picture, not as a web page.
+  function mediaKind(u) {
+    try {
+      var ext = (new URL(u).pathname.match(/\.([a-z0-9]+)$/i) || [])[1];
+      ext = (ext || '').toLowerCase();
+      if (['mp4', 'webm', 'mov', 'm4v', 'ogv'].indexOf(ext) !== -1) return 'video';
+      if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'avif'].indexOf(ext) !== -1) return 'image';
+    } catch (e) {}
+    return '';
+  }
+
   function playLink(item) {
+    var kind = mediaKind(item.url);
+    if (kind === 'video') return playVideo({ src: item.url, seconds: item.seconds });
+    if (kind === 'image') return playImage({ src: item.url, seconds: item.seconds, name: item.url });
     return new Promise(function (resolve) {
       var info = normalizeLink(item.url);
       var f = document.createElement('iframe');
