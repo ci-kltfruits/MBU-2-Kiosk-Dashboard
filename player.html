@@ -126,7 +126,7 @@
 
   function playVideo(item) {
     return new Promise(function (resolve) {
-      var done = false, usedFallback = false, watchdog, cap;
+      var done = false, usedFallback = false, watchdog, cap, mon, hardCap, lastT = -1, stuck = 0;
       var v = document.createElement('video');
       v.muted = !SOUND;
       v.autoplay = true;
@@ -135,7 +135,7 @@
       function finish() {
         if (done) return;
         done = true;
-        clearTimeout(watchdog); clearTimeout(cap);
+        clearTimeout(watchdog); clearTimeout(cap); clearTimeout(hardCap); clearInterval(mon);
         resolve();
       }
       function fallback() {
@@ -149,7 +149,17 @@
         show(f);
         setTimeout(finish, (item.seconds || VIDEO_FALLBACK_SECONDS) * 1000);
       }
-      v.onplaying = function () { clearTimeout(watchdog); };
+      v.onplaying = function () {
+        clearTimeout(watchdog);
+        if (mon) return;
+        // Stuck-video guard: if the picture does not move for 30 seconds, skip to the next item.
+        mon = setInterval(function () {
+          var t = v.currentTime;
+          if (t === lastT) stuck++; else { stuck = 0; lastT = t; }
+          if (stuck >= 6) finish();
+        }, 5000);
+      };
+      hardCap = setTimeout(finish, 30 * 60 * 1000); // never stay on one video longer than 30 minutes
       v.onended = finish;
       // Several ways of asking Drive for the video file; the next one is tried if one fails.
       var srcs = [];
