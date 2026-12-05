@@ -34,6 +34,8 @@
   var DASHBOARD_MAX_SECONDS = 30 * 60;           // safety limit for one dashboard round
   var FADE_MS = 600;
   var SOUND = q.get('sound') === '1';
+  // OPTIONAL (backup plan): a Google Drive API key makes Drive videos play even more reliably. Leave empty if not needed.
+  var DRIVE_API_KEY = '';
   var DRIVE_FALLBACK = q.get('drivefallback') === '1'; // show Drive's own player if a Drive video cannot play (it needs a click)
   if (q.get('fit') === 'cover') document.documentElement.style.setProperty('--fit', 'cover');
 
@@ -149,10 +151,26 @@
       }
       v.onplaying = function () { clearTimeout(watchdog); };
       v.onended = finish;
-      v.onerror = fallback;
-      watchdog = setTimeout(fallback, 25000); // did not start in 25 seconds
+      // Several ways of asking Drive for the video file; the next one is tried if one fails.
+      var srcs = [];
+      if (item.src) srcs.push(item.src);
+      else {
+        if (DRIVE_API_KEY) srcs.push('https://www.googleapis.com/drive/v3/files/' + item.id + '?alt=media&key=' + DRIVE_API_KEY);
+        srcs.push('https://drive.usercontent.google.com/download?id=' + item.id + '&export=download&confirm=t');
+        srcs.push('https://drive.google.com/uc?export=download&id=' + item.id + '&confirm=t');
+      }
+      var si = 0;
+      v.onerror = function () {
+        si++;
+        if (si < srcs.length) {
+          v.src = srcs[si];
+          var p2 = v.play();
+          if (p2 && p2.catch) p2.catch(function () {});
+        } else fallback();
+      };
+      watchdog = setTimeout(fallback, 60000); // did not start in 60 seconds
       if (item.seconds) cap = setTimeout(finish, item.seconds * 1000);
-      v.src = item.src || ('https://drive.usercontent.google.com/download?id=' + item.id + '&export=download');
+      v.src = srcs[0];
       show(v);
       var p = v.play();
       if (p && p.catch) p.catch(function () {});
