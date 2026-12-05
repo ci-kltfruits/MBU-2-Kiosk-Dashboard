@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>Kiosk Player</title>
   <style>
     :root { --fit: contain; }
@@ -187,6 +188,13 @@
         srcs.push('https://drive.google.com/uc?export=download&id=' + item.id + '&confirm=t');
       }
       var si = 0;
+      // Ask Google for the file the way a plain download link does: no referrer, no cookies.
+      function setSource(i) {
+        var u = srcs[i];
+        if (u.indexOf('googleapis.com') !== -1) v.crossOrigin = 'anonymous';
+        else v.removeAttribute('crossorigin');
+        v.src = u;
+      }
       dbg('VIDEO: ' + (item.name || item.src || item.id) + ' - trying source 1 of ' + srcs.length);
       ['loadedmetadata', 'playing', 'waiting', 'stalled', 'ended'].forEach(function (ev) {
         v.addEventListener(ev, function () { dbg('VIDEO event: ' + ev + ' (t=' + Math.round(v.currentTime) + 's)'); });
@@ -195,14 +203,14 @@
         dbg('VIDEO error code ' + (v.error ? v.error.code : '?') + ' on source ' + (si + 1) + ' (4 = not playable / blocked)');
         si++;
         if (si < srcs.length) {
-          v.src = srcs[si];
+          setSource(si);
           var p2 = v.play();
           if (p2 && p2.catch) p2.catch(function () {});
         } else fallback();
       };
       watchdog = setTimeout(fallback, 60000); // did not start in 60 seconds
       if (item.seconds) cap = setTimeout(finish, item.seconds * 1000);
-      v.src = srcs[0];
+      setSource(0);
       show(v);
       // Browsers may refuse to start a video WITH sound until someone clicks the page.
       // If that happens, play it muted instead so the loop never gets stuck.
