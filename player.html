@@ -33,7 +33,7 @@
   var VIDEO_FALLBACK_SECONDS = 30;               // used only if a video cannot be played directly
   var DASHBOARD_MAX_SECONDS = 30 * 60;           // safety limit for one dashboard round
   var FADE_MS = 600;
-  var SOUND = q.get('sound') === '1';
+  var SOUND = q.get('sound') !== '0';   // sound is ON by default; add &sound=0 for silent videos
   // OPTIONAL (backup plan): a Google Drive API key makes Drive videos play even more reliably. Leave empty if not needed.
   var DRIVE_API_KEY = 'AIzaSyBm73uRMfv1ic6MClrE5QseYlBXcPHxj8I';
   var DRIVE_FALLBACK = q.get('drivefallback') === '1'; // show Drive's own player if a Drive video cannot play (it needs a click)
@@ -204,8 +204,20 @@
       if (item.seconds) cap = setTimeout(finish, item.seconds * 1000);
       v.src = srcs[0];
       show(v);
-      var p = v.play();
-      if (p && p.catch) p.catch(function () {});
+      // Browsers may refuse to start a video WITH sound until someone clicks the page.
+      // If that happens, play it muted instead so the loop never gets stuck.
+      function startPlay() {
+        var p = v.play();
+        if (p && p.catch) p.catch(function () {
+          if (!v.muted) {
+            v.muted = true;
+            dbg('Sound blocked by the browser - playing muted. See the sound setting steps.');
+            var p3 = v.play();
+            if (p3 && p3.catch) p3.catch(function () {});
+          }
+        });
+      }
+      startPlay();
     });
   }
 
