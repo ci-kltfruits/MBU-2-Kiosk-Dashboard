@@ -6,7 +6,7 @@
   <title>KPI Kiosk</title>
   <style>
     html, body { margin: 0; height: 100%; background: #0c1113; overflow: hidden; font-family: system-ui, sans-serif; color: #8b9a9c; }
-    iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #0c1113; }
+    iframe { position: absolute; left: 0; top: 0; border: 0; background: #0c1113; transform-origin: 0 0; }
     #msg { padding: 40px; font-size: 20px; line-height: 1.6; }
     #msg code { color: #57b3cc; }
   </style>
@@ -24,10 +24,14 @@
 
   // Open with:  https://YOURNAME.github.io/REPO/?d=mbu2
   // Optional:   &view=week   &seconds=45   &theme=light
+  //             &w=1600   (design width; smaller = bigger text, larger = more fits)
   var q = new URLSearchParams(location.search);
   var names = Object.keys(DASHBOARDS);
   var name = q.get('d') || names[0];
   var base = DASHBOARDS[name];
+
+  // The width the dashboard is laid out at, no matter what the screen is.
+  var DESIGN_WIDTH = parseInt(q.get('w'), 10) || 1920;
 
   if (!base || base.indexOf('PASTE_') === 0) {
     document.body.innerHTML = '<div id="msg">Unknown dashboard "' + (name || '') + '".<br>Available: ' +
@@ -44,6 +48,19 @@
     f.setAttribute('allow', 'fullscreen; autoplay');
     f.setAttribute('allowfullscreen', '');
     document.body.appendChild(f);
+
+    // Scale the dashboard to fit the screen
+    function fit() {
+      var sw = window.innerWidth;
+      var sh = window.innerHeight;
+      var scale = sw / DESIGN_WIDTH;
+      f.style.width = DESIGN_WIDTH + 'px';
+      f.style.height = (sh / scale) + 'px';   // fills the screen height, no black bars
+      f.style.transform = 'scale(' + scale + ')';
+    }
+    fit();
+    window.addEventListener('resize', fit);
+    window.addEventListener('orientationchange', fit);
   }
 </script>
 </body>
