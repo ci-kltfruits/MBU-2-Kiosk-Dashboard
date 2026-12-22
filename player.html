@@ -26,7 +26,7 @@
   // ------------------------------------------------------------------
   var PLAYLIST_URL = 'https://script.google.com/macros/s/AKfycbwzcY9U2YXhiXGizAi354ZB4syom9v8-b-x_IlIq4cyl_jVR7giz8qdq6ZFiwRgpXaA6A/exec';
 
-  // Options you can add to the link:  ?image=15  &link=60  &fit=cover  &sound=1
+  // Options you can add to the link:  ?image=15  &link=60  &fit=cover  &sound=1  &pickfolder=1
   var q = new URLSearchParams(location.search);
   function num(v, d) { var n = parseFloat(v); return n > 0 ? n : d; }
   var IMAGE_SECONDS = num(q.get('image'), 15);   // default time for a picture
@@ -296,10 +296,68 @@
   }
 
   function playItem(item) {
+    if (item.type === 'usb') return playUsb(item);
     if (item.type === 'image') return playImage(item);
     if (item.type === 'video') return playVideo(item);
     if (item.type === 'link') return playLink(item);
     return Promise.resolve();
+  }
+
+  // ---------- flash drive ----------
+  // Remembers the chosen folder so it does not have to be picked every time.
+  function folderStore(mode, value) {
+    return new Promise(function (resolve) {
+      var open = indexedDB.open('kp_usb', 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore('s'); };
+      open.onerror = function () { resolve(null); };
+      open.onsuccess = function () {
+        var s = open.result.transaction('s', mode).objectStore('s');
+        var r = value ? s.put(value, 'dir') : s.get('dir');
+        r.onsuccess = function () { resolve(r.result); };
+        r.onerror = function () { resolve(null); };
+      };
+    });
+  }
+
+  var usbDir = null;
+  async function setupUsb() {
+    if (!window.showDirectoryPicker) return;
+    usbDir = await folderStore('readonly');
+    var allowed = usbDir && (await usbDir.queryPermission()) === 'granted';
+    if (allowed && q.get('pickfolder') !== '1') return;
+    var b = document.createElement('button');
+    b.textContent = 'Choose / allow video folder';
+    b.style.cssText = 'position:fixed;top:20px;right:20px;z-index:1000;font-size:22px;padding:14px 20px;cursor:pointer';
+    document.body.style.cursor = 'default';
+    b.onclick = async function () {
+      try {
+        if (!usbDir || q.get('pickfolder') === '1' || (await usbDir.requestPermission()) !== 'granted') {
+          usbDir = await window.showDirectoryPicker();
+          await folderStore('readwrite', usbDir);
+        }
+        b.remove();
+        document.body.style.cursor = 'none';
+      } catch (e) { dbg('Folder not selected: ' + e.message); }
+    };
+    document.body.appendChild(b);
+  }
+  setupUsb();
+
+  async function playUsb(item) {
+    var url = '';
+    try {
+      for await (var entry of usbDir.values()) {
+        if (entry.kind === 'file' && entry.name.toLowerCase() === item.name.toLowerCase()) {
+          url = URL.createObjectURL(await entry.getFile());
+          break;
+        }
+      }
+    } catch (e) { dbg('USB problem: ' + e.message); }
+    if (!url) { dbg('USB file not found: ' + item.name); return sleep(2000); }
+    var media = { src: url, seconds: item.seconds, name: item.name };
+    if (/\.(jpe?g|png|gif|webp)$/i.test(item.name)) await playImage(media);
+    else await playVideo(media);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
   }
 
   // ---------- main loop ----------
